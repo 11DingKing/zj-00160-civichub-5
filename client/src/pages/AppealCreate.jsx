@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect } from "react";
 import {
   Card,
   Form,
@@ -13,7 +13,7 @@ import {
   Result,
   Space,
   Alert,
-} from 'antd'
+} from "antd";
 import {
   ArrowLeftOutlined,
   UserOutlined,
@@ -21,46 +21,50 @@ import {
   EnvironmentOutlined,
   FileTextOutlined,
   CheckCircleOutlined,
-} from '@ant-design/icons'
-import { useNavigate } from 'react-router-dom'
-import api from '../utils/api.js'
-import { useAuth } from '../context/AuthContext.jsx'
-import { APPEAL_TYPES, SOURCES, PRIORITIES } from '../utils/constants.js'
+} from "@ant-design/icons";
+import { useNavigate } from "react-router-dom";
+import api from "../utils/api.js";
+import { useAuth } from "../context/AuthContext.jsx";
+import { APPEAL_TYPES, SOURCES, PRIORITIES } from "../utils/constants.js";
 
-const { TextArea } = Input
-const { Step } = Steps
+const { TextArea } = Input;
+const { Step } = Steps;
 
 function AppealCreate() {
-  const navigate = useNavigate()
-  const { hasRole, user } = useAuth()
-  const [form] = Form.useForm()
-  const [loading, setLoading] = useState(false)
-  const [districts, setDistricts] = useState([])
-  const [currentStep, setCurrentStep] = useState(0)
-  const [submitSuccess, setSubmitSuccess] = useState(false)
-  const [submittedAppeal, setSubmittedAppeal] = useState(null)
+  const navigate = useNavigate();
+  const { hasRole, user } = useAuth();
+  const [form] = Form.useForm();
+  const [loading, setLoading] = useState(false);
+  const [districts, setDistricts] = useState([]);
+  const [currentStep, setCurrentStep] = useState(0);
+  const [submitSuccess, setSubmitSuccess] = useState(false);
+  const [submittedAppeal, setSubmittedAppeal] = useState(null);
 
   useEffect(() => {
-    loadDistricts()
-  }, [])
+    loadDistricts();
+  }, []);
 
   const loadDistricts = async () => {
     try {
-      const response = await api.get('/districts')
-      setDistricts(response.data)
+      const response = await api.get("/districts");
+      setDistricts(response.data);
     } catch (error) {
-      console.error('Load districts failed:', error)
+      console.error("Load districts failed:", error);
     }
-  }
+  };
 
   const onFinish = async (values) => {
-    setLoading(true)
+    setLoading(true);
     try {
-      const source = hasRole('citizen') ? 'online' : values.source
-      const submitter_name = hasRole('citizen') ? user.name : values.submitter_name
-      const submitter_phone = hasRole('citizen') ? user.phone : values.submitter_phone
+      const source = hasRole("citizen") ? "online" : values.source;
+      const submitter_name = hasRole("citizen")
+        ? user.name
+        : values.submitter_name;
+      const submitter_phone = hasRole("citizen")
+        ? user.phone
+        : values.submitter_phone;
 
-      const response = await api.post('/appeals', {
+      const response = await api.post("/appeals", {
         title: values.title,
         content: values.content,
         type: values.type,
@@ -68,33 +72,37 @@ function AppealCreate() {
         submitter_name,
         submitter_phone,
         district_id: values.district_id,
-        priority: values.priority || 'normal',
-      })
-      setSubmittedAppeal(response.data)
-      setSubmitSuccess(true)
-      setCurrentStep(2)
+        priority: values.priority || "normal",
+      });
+      setSubmittedAppeal(response.data);
+      setSubmitSuccess(true);
+      setCurrentStep(2);
     } catch (error) {
-      message.error(error.response?.data?.error || '提交失败')
+      message.error(error.response?.data?.error || "提交失败");
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }
+  };
 
   const handleNext = () => {
-    form.validateFields(['title', 'content', 'type', 'district_id']).then(() => {
-      setCurrentStep(1)
-    })
-  }
+    const fieldsToValidate = ["title", "content", "type", "district_id"];
+    if (!hasRole("citizen")) {
+      fieldsToValidate.push("priority");
+    }
+    form.validateFields(fieldsToValidate).then(() => {
+      setCurrentStep(1);
+    });
+  };
 
   const handlePrev = () => {
-    setCurrentStep(0)
-  }
+    setCurrentStep(0);
+  };
 
   const steps = [
-    { title: '填写诉求内容', icon: <FileTextOutlined /> },
-    { title: '确认信息并提交', icon: <UserOutlined /> },
-    { title: '提交成功', icon: <CheckCircleOutlined /> },
-  ]
+    { title: "填写诉求内容", icon: <FileTextOutlined /> },
+    { title: "确认信息并提交", icon: <UserOutlined /> },
+    { title: "提交成功", icon: <CheckCircleOutlined /> },
+  ];
 
   if (submitSuccess) {
     return (
@@ -104,9 +112,14 @@ function AppealCreate() {
             status="success"
             title="诉求提交成功"
             subTitle={
-              <Space direction="vertical" style={{ textAlign: 'center', width: '100%' }}>
+              <Space
+                direction="vertical"
+                style={{ textAlign: "center", width: "100%" }}
+              >
                 <div>您的诉求已提交，请耐心等待处理</div>
-                <div style={{ color: '#1677ff', fontSize: 16, fontWeight: 500 }}>
+                <div
+                  style={{ color: "#1677ff", fontSize: 16, fontWeight: 500 }}
+                >
                   诉求编号：{submittedAppeal?.id}
                 </div>
                 <Alert
@@ -118,21 +131,28 @@ function AppealCreate() {
               </Space>
             }
             extra={[
-              <Button type="primary" key="view" onClick={() => navigate('/appeals')}>
+              <Button
+                type="primary"
+                key="view"
+                onClick={() => navigate("/appeals")}
+              >
                 查看我的诉求
               </Button>,
-              <Button key="continue" onClick={() => {
-                setSubmitSuccess(false)
-                setCurrentStep(0)
-                form.resetFields()
-              }}>
+              <Button
+                key="continue"
+                onClick={() => {
+                  setSubmitSuccess(false);
+                  setCurrentStep(0);
+                  form.resetFields();
+                }}
+              >
                 继续提交
               </Button>,
             ]}
           />
         </Card>
       </div>
-    )
+    );
   }
 
   return (
@@ -147,25 +167,34 @@ function AppealCreate() {
 
       <Card
         className="card-shadow"
-        title={hasRole('citizen') ? '提交诉求' : '窗口代录诉求'}
+        title={hasRole("citizen") ? "提交诉求" : "窗口代录诉求"}
         extra={
           <Space>
-            <span style={{ color: '#8c8c8c' }}>提交来源：</span>
-            <span style={{ color: hasRole('citizen') ? '#1677ff' : '#52c41a', fontWeight: 500 }}>
-              {hasRole('citizen') ? '群众线上提交' : '窗口工作人员代录'}
+            <span style={{ color: "#8c8c8c" }}>提交来源：</span>
+            <span
+              style={{
+                color: hasRole("citizen") ? "#1677ff" : "#52c41a",
+                fontWeight: 500,
+              }}
+            >
+              {hasRole("citizen") ? "群众线上提交" : "窗口工作人员代录"}
             </span>
           </Space>
         }
       >
-        <Steps current={currentStep} items={steps} style={{ marginBottom: 32 }} />
+        <Steps
+          current={currentStep}
+          items={steps}
+          style={{ marginBottom: 32 }}
+        />
 
         <Form
           form={form}
           layout="vertical"
           onFinish={onFinish}
           initialValues={{
-            priority: 'normal',
-            source: hasRole('citizen') ? undefined : 'window',
+            priority: "normal",
+            source: hasRole("citizen") ? undefined : "window",
           }}
         >
           {currentStep === 0 && (
@@ -183,8 +212,8 @@ function AppealCreate() {
                     name="title"
                     label="诉求标题"
                     rules={[
-                      { required: true, message: '请输入诉求标题' },
-                      { min: 5, max: 100, message: '标题长度应在5-100字之间' },
+                      { required: true, message: "请输入诉求标题" },
+                      { min: 5, max: 100, message: "标题长度应在5-100字之间" },
                     ]}
                   >
                     <Input
@@ -198,12 +227,12 @@ function AppealCreate() {
                   <Form.Item
                     name="type"
                     label="诉求类型"
-                    rules={[{ required: true, message: '请选择诉求类型' }]}
+                    rules={[{ required: true, message: "请选择诉求类型" }]}
                   >
                     <Select
                       placeholder="请选择诉求类型"
                       size="large"
-                      options={APPEAL_TYPES.map(t => ({
+                      options={APPEAL_TYPES.map((t) => ({
                         label: t.label,
                         value: t.value,
                       }))}
@@ -214,13 +243,13 @@ function AppealCreate() {
                   <Form.Item
                     name="district_id"
                     label="所属区县"
-                    rules={[{ required: true, message: '请选择所属区县' }]}
+                    rules={[{ required: true, message: "请选择所属区县" }]}
                   >
                     <Select
                       placeholder="请选择所属区县"
                       size="large"
                       prefix={<EnvironmentOutlined />}
-                      options={districts.map(d => ({
+                      options={districts.map((d) => ({
                         label: d.name,
                         value: d.id,
                       }))}
@@ -232,8 +261,8 @@ function AppealCreate() {
                     name="content"
                     label="诉求详情"
                     rules={[
-                      { required: true, message: '请详细描述诉求内容' },
-                      { min: 20, message: '诉求内容不少于20字，请详细描述' },
+                      { required: true, message: "请详细描述诉求内容" },
+                      { min: 20, message: "诉求内容不少于20字，请详细描述" },
                     ]}
                   >
                     <TextArea
@@ -245,15 +274,15 @@ function AppealCreate() {
                     />
                   </Form.Item>
                 </Col>
-                {!hasRole('citizen') && (
+                {!hasRole("citizen") && (
                   <Col span={12}>
                     <Form.Item
                       name="priority"
                       label="优先级"
-                      rules={[{ required: true, message: '请选择优先级' }]}
+                      rules={[{ required: true, message: "请选择优先级" }]}
                     >
                       <Radio.Group size="large">
-                        {PRIORITIES.map(p => (
+                        {PRIORITIES.map((p) => (
                           <Radio.Button key={p.value} value={p.value}>
                             {p.label}
                           </Radio.Button>
@@ -273,39 +302,71 @@ function AppealCreate() {
 
           {currentStep === 1 && (
             <>
-              <Card size="small" style={{ marginBottom: 24, background: '#fafafa' }}>
+              <Card
+                size="small"
+                style={{ marginBottom: 24, background: "#fafafa" }}
+              >
                 <div style={{ marginBottom: 16 }}>
-                  <span style={{ color: '#8c8c8c', marginRight: 8 }}>诉求标题：</span>
-                  <span style={{ fontWeight: 500 }}>{form.getFieldValue('title')}</span>
+                  <span style={{ color: "#8c8c8c", marginRight: 8 }}>
+                    诉求标题：
+                  </span>
+                  <span style={{ fontWeight: 500 }}>
+                    {form.getFieldValue("title")}
+                  </span>
                 </div>
                 <div style={{ marginBottom: 16 }}>
-                  <span style={{ color: '#8c8c8c', marginRight: 8 }}>诉求类型：</span>
-                  <span>{APPEAL_TYPES.find(t => t.value === form.getFieldValue('type'))?.label}</span>
+                  <span style={{ color: "#8c8c8c", marginRight: 8 }}>
+                    诉求类型：
+                  </span>
+                  <span>
+                    {
+                      APPEAL_TYPES.find(
+                        (t) => t.value === form.getFieldValue("type"),
+                      )?.label
+                    }
+                  </span>
                 </div>
                 <div style={{ marginBottom: 16 }}>
-                  <span style={{ color: '#8c8c8c', marginRight: 8 }}>所属区县：</span>
-                  <span>{districts.find(d => d.id === form.getFieldValue('district_id'))?.name}</span>
+                  <span style={{ color: "#8c8c8c", marginRight: 8 }}>
+                    所属区县：
+                  </span>
+                  <span>
+                    {
+                      districts.find(
+                        (d) => d.id === form.getFieldValue("district_id"),
+                      )?.name
+                    }
+                  </span>
                 </div>
                 <div style={{ marginBottom: 16 }}>
-                  <span style={{ color: '#8c8c8c', marginRight: 8 }}>诉求内容：</span>
-                  <div style={{ whiteSpace: 'pre-wrap', color: '#595959', marginTop: 4 }}>
-                    {form.getFieldValue('content')}
+                  <span style={{ color: "#8c8c8c", marginRight: 8 }}>
+                    诉求内容：
+                  </span>
+                  <div
+                    style={{
+                      whiteSpace: "pre-wrap",
+                      color: "#595959",
+                      marginTop: 4,
+                    }}
+                  >
+                    {form.getFieldValue("content")}
                   </div>
                 </div>
               </Card>
 
-              {!hasRole('citizen') && (
+              {!hasRole("citizen") && (
                 <Row gutter={24}>
                   <Col span={8}>
                     <Form.Item
                       name="source"
                       label="诉求来源"
-                      rules={[{ required: true, message: '请选择来源' }]}
+                      rules={[{ required: true, message: "请选择来源" }]}
+                      initialValue="window"
                     >
                       <Select
                         placeholder="请选择诉求来源"
                         size="large"
-                        options={SOURCES.map(s => ({
+                        options={SOURCES.map((s) => ({
                           label: s.label,
                           value: s.value,
                         }))}
@@ -319,33 +380,36 @@ function AppealCreate() {
                 <Col span={12}>
                   <Form.Item
                     name="submitter_name"
-                    label={hasRole('citizen') ? '您的姓名' : '诉求人姓名'}
-                    rules={[{ required: true, message: '请输入姓名' }]}
-                    initialValue={hasRole('citizen') ? user?.name : undefined}
+                    label={hasRole("citizen") ? "您的姓名" : "诉求人姓名"}
+                    rules={[{ required: true, message: "请输入姓名" }]}
+                    initialValue={hasRole("citizen") ? user?.name : undefined}
                   >
                     <Input
                       placeholder="请输入姓名"
                       size="large"
                       prefix={<UserOutlined />}
-                      disabled={hasRole('citizen')}
+                      disabled={hasRole("citizen")}
                     />
                   </Form.Item>
                 </Col>
                 <Col span={12}>
                   <Form.Item
                     name="submitter_phone"
-                    label={hasRole('citizen') ? '联系电话' : '诉求人电话'}
+                    label={hasRole("citizen") ? "联系电话" : "诉求人电话"}
                     rules={[
-                      { required: true, message: '请输入联系电话' },
-                      { pattern: /^1[3-9]\d{9}$/, message: '请输入正确的手机号码' },
+                      { required: true, message: "请输入联系电话" },
+                      {
+                        pattern: /^1[3-9]\d{9}$/,
+                        message: "请输入正确的手机号码",
+                      },
                     ]}
-                    initialValue={hasRole('citizen') ? user?.phone : undefined}
+                    initialValue={hasRole("citizen") ? user?.phone : undefined}
                   >
                     <Input
                       placeholder="请输入手机号码"
                       size="large"
                       prefix={<PhoneOutlined />}
-                      disabled={hasRole('citizen')}
+                      disabled={hasRole("citizen")}
                     />
                   </Form.Item>
                 </Col>
@@ -356,10 +420,15 @@ function AppealCreate() {
                   上一步
                 </Button>
                 <Space>
-                  <Button size="large" onClick={() => navigate('/appeals')}>
+                  <Button size="large" onClick={() => navigate("/appeals")}>
                     取消
                   </Button>
-                  <Button type="primary" size="large" htmlType="submit" loading={loading}>
+                  <Button
+                    type="primary"
+                    size="large"
+                    htmlType="submit"
+                    loading={loading}
+                  >
                     确认提交
                   </Button>
                 </Space>
@@ -369,7 +438,7 @@ function AppealCreate() {
         </Form>
       </Card>
     </div>
-  )
+  );
 }
 
-export default AppealCreate
+export default AppealCreate;
