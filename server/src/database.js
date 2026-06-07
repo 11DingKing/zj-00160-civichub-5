@@ -46,9 +46,161 @@ function getDb() {
   return db;
 }
 function createTables() {
-  db.exec(
-    "\n    CREATE TABLE IF NOT EXISTS users (\n      id TEXT PRIMARY KEY,\n      username TEXT UNIQUE NOT NULL,\n      password TEXT NOT NULL,\n      name TEXT NOT NULL,\n      role TEXT NOT NULL,\n      district_id TEXT,\n      department_id TEXT,\n      phone TEXT,\n      created_at DATETIME DEFAULT CURRENT_TIMESTAMP\n    );\n\n    CREATE TABLE IF NOT EXISTS districts (\n      id TEXT PRIMARY KEY,\n      name TEXT NOT NULL,\n      code TEXT UNIQUE NOT NULL,\n      description TEXT,\n      created_at DATETIME DEFAULT CURRENT_TIMESTAMP\n    );\n\n    CREATE TABLE IF NOT EXISTS departments (\n      id TEXT PRIMARY KEY,\n      name TEXT NOT NULL,\n      code TEXT UNIQUE NOT NULL,\n      description TEXT,\n      created_at DATETIME DEFAULT CURRENT_TIMESTAMP\n    );\n\n    CREATE TABLE IF NOT EXISTS appeals (\n      id TEXT PRIMARY KEY,\n      title TEXT NOT NULL,\n      content TEXT NOT NULL,\n      type TEXT NOT NULL,\n      source TEXT NOT NULL,\n      submitter_name TEXT,\n      submitter_phone TEXT,\n      submitter_id TEXT,\n      status TEXT NOT NULL DEFAULT 'pending',\n      priority TEXT NOT NULL DEFAULT 'normal',\n      district_id TEXT NOT NULL,\n      current_handler_id TEXT,\n      current_department_id TEXT,\n      resolution_channel TEXT,\n      expected_deadline DATETIME,\n      actual_completed_at DATETIME,\n      satisfaction_score INTEGER,\n      satisfaction_comment TEXT,\n      need_rework INTEGER DEFAULT 0,\n      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,\n      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP\n    );\n\n    CREATE TABLE IF NOT EXISTS appeal_flows (\n      id TEXT PRIMARY KEY,\n      appeal_id TEXT NOT NULL,\n      action TEXT NOT NULL,\n      from_status TEXT,\n      to_status TEXT,\n      handler_id TEXT,\n      handler_name TEXT,\n      handler_role TEXT,\n      department_id TEXT,\n      department_name TEXT,\n      comment TEXT,\n      created_at DATETIME DEFAULT CURRENT_TIMESTAMP\n    );\n\n    CREATE TABLE IF NOT EXISTS appeal_coordination (\n      id TEXT PRIMARY KEY,\n      appeal_id TEXT NOT NULL,\n      from_department_id TEXT,\n      to_department_id TEXT,\n      coordinator_id TEXT,\n      status TEXT NOT NULL DEFAULT 'pending',\n      request_content TEXT,\n      response_content TEXT,\n      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,\n      responded_at DATETIME\n    );\n\n    CREATE INDEX IF NOT EXISTS idx_appeals_status ON appeals(status);\n    CREATE INDEX IF NOT EXISTS idx_appeals_district ON appeals(district_id);\n    CREATE INDEX IF NOT EXISTS idx_appeals_type ON appeals(type);\n    CREATE INDEX IF NOT EXISTS idx_flows_appeal ON appeal_flows(appeal_id);\n  ",
-  );
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      username TEXT UNIQUE NOT NULL,
+      password TEXT NOT NULL,
+      name TEXT NOT NULL,
+      role TEXT NOT NULL,
+      district_id TEXT,
+      department_id TEXT,
+      phone TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS districts (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      code TEXT UNIQUE NOT NULL,
+      description TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS departments (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      code TEXT UNIQUE NOT NULL,
+      description TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS appeals (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      type TEXT NOT NULL,
+      source TEXT NOT NULL,
+      submitter_name TEXT,
+      submitter_phone TEXT,
+      submitter_id TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      priority TEXT NOT NULL DEFAULT 'normal',
+      district_id TEXT NOT NULL,
+      current_handler_id TEXT,
+      current_department_id TEXT,
+      resolution_channel TEXT,
+      expected_deadline DATETIME,
+      actual_completed_at DATETIME,
+      satisfaction_score INTEGER,
+      satisfaction_comment TEXT,
+      need_rework INTEGER DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS appeal_flows (
+      id TEXT PRIMARY KEY,
+      appeal_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      from_status TEXT,
+      to_status TEXT,
+      handler_id TEXT,
+      handler_name TEXT,
+      handler_role TEXT,
+      department_id TEXT,
+      department_name TEXT,
+      comment TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS appeal_coordination (
+      id TEXT PRIMARY KEY,
+      appeal_id TEXT NOT NULL,
+      from_department_id TEXT,
+      to_department_id TEXT,
+      coordinator_id TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      request_content TEXT,
+      response_content TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      responded_at DATETIME
+    );
+
+    CREATE TABLE IF NOT EXISTS supervision_orders (
+      id TEXT PRIMARY KEY,
+      order_no TEXT UNIQUE NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT,
+      type TEXT NOT NULL,
+      level TEXT NOT NULL DEFAULT 'normal',
+      district_id TEXT NOT NULL,
+      deadline DATETIME NOT NULL,
+      issued_by TEXT NOT NULL,
+      issued_by_name TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending_accept',
+      accept_time DATETIME,
+      accepted_by TEXT,
+      accepted_by_name TEXT,
+      verified_at DATETIME,
+      verified_by TEXT,
+      verified_by_name TEXT,
+      verify_result TEXT,
+      escalated_count INTEGER DEFAULT 0,
+      last_escalated_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS supervision_appeals (
+      id TEXT PRIMARY KEY,
+      supervision_id TEXT NOT NULL,
+      appeal_id TEXT NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (supervision_id) REFERENCES supervision_orders(id) ON DELETE CASCADE,
+      FOREIGN KEY (appeal_id) REFERENCES appeals(id) ON DELETE CASCADE,
+      UNIQUE(supervision_id, appeal_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS supervision_flows (
+      id TEXT PRIMARY KEY,
+      supervision_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      from_status TEXT,
+      to_status TEXT,
+      handler_id TEXT,
+      handler_name TEXT,
+      handler_role TEXT,
+      comment TEXT,
+      progress TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (supervision_id) REFERENCES supervision_orders(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS supervision_suggestions (
+      id TEXT PRIMARY KEY,
+      district_id TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      reason_type TEXT NOT NULL,
+      appeal_count INTEGER DEFAULT 0,
+      appeal_ids TEXT,
+      severity TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_by TEXT DEFAULT 'system',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      processed_at DATETIME,
+      processed_by TEXT,
+      supervision_id TEXT,
+      FOREIGN KEY (district_id) REFERENCES districts(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_supervision_district ON supervision_orders(district_id);
+    CREATE INDEX IF NOT EXISTS idx_supervision_status ON supervision_orders(status);
+    CREATE INDEX IF NOT EXISTS idx_supervision_deadline ON supervision_orders(deadline);
+    CREATE INDEX IF NOT EXISTS idx_supervision_appeal ON supervision_appeals(appeal_id);
+    CREATE INDEX IF NOT EXISTS idx_suggestion_district ON supervision_suggestions(district_id);
+    CREATE INDEX IF NOT EXISTS idx_suggestion_status ON supervision_suggestions(status);
+  `);
 }
 function seedData() {
   var userCount = db.prepare("SELECT COUNT(*) as count FROM users").get();
@@ -262,7 +414,7 @@ function seedData() {
         d.id,
         d.name,
         d.code,
-        "".concat(d.name, "\u7EFC\u6CBB\u4E2D\u5FC3"),
+        d.name + "综治中心",
       );
     }
     for (
@@ -289,6 +441,8 @@ function seedData() {
   });
   tx();
   seedAppeals();
+  seedSupervisionData();
+  generateSupervisionSuggestions();
 }
 function seedAppeals() {
   var now = new Date();
@@ -571,12 +725,108 @@ function seedAppeals() {
       expected_deadline: addDays(now, 5),
       created_at: addDays(now, -6),
     },
+    {
+      id: uuidv4(),
+      title: "小区配套设施不完善",
+      content: "滴道区XX小区入住两年，健身器材、路灯等配套设施仍未完善。",
+      type: "property_management",
+      source: "online",
+      submitter_name: "王十八",
+      submitter_phone: "13900000016",
+      submitter_id: null,
+      status: "overdue",
+      priority: "normal",
+      district_id: "dst_003",
+      current_handler_id: "usr_004",
+      current_department_id: "dept_006",
+      resolution_channel: "cross_department",
+      expected_deadline: addDays(now, -3),
+      created_at: addDays(now, -12),
+    },
+    {
+      id: uuidv4(),
+      title: "噪声污染问题",
+      content: "滴道区XX工地夜间施工，严重影响周边居民休息。",
+      type: "environmental",
+      source: "hotline",
+      submitter_name: "刘十九",
+      submitter_phone: "13900000017",
+      submitter_id: null,
+      status: "overdue",
+      priority: "high",
+      district_id: "dst_003",
+      current_handler_id: "usr_004",
+      current_department_id: "dept_008",
+      resolution_channel: "cross_department",
+      expected_deadline: addDays(now, -2),
+      created_at: addDays(now, -10),
+    },
+    {
+      id: uuidv4(),
+      title: "占道经营问题",
+      content: "滴道区XX商业街占道经营现象严重，影响交通和市容。",
+      type: "infrastructure",
+      source: "window",
+      submitter_name: "陈二十",
+      submitter_phone: "13900000018",
+      submitter_id: null,
+      status: "pending",
+      priority: "normal",
+      district_id: "dst_003",
+      resolution_channel: null,
+      expected_deadline: null,
+      created_at: addDays(now, -5),
+    },
+    {
+      id: uuidv4(),
+      title: "物业管理费纠纷",
+      content: "滴道区XX小区业主认为物业费收费过高，服务质量差。",
+      type: "property_management",
+      source: "online",
+      submitter_name: "杨二十一",
+      submitter_phone: "13900000019",
+      submitter_id: null,
+      status: "in_progress",
+      priority: "normal",
+      district_id: "dst_003",
+      current_handler_id: "usr_004",
+      current_department_id: "dept_006",
+      resolution_channel: "mediation",
+      expected_deadline: addDays(now, 5),
+      created_at: addDays(now, -3),
+    },
+    {
+      id: uuidv4(),
+      title: "出租车乱收费问题",
+      content: "滴道区出租车存在不打表、乱收费现象，乘客反映强烈。",
+      type: "consumer_rights",
+      source: "hotline",
+      submitter_name: "黄二十二",
+      submitter_phone: "13900000020",
+      submitter_id: null,
+      status: "pending",
+      priority: "normal",
+      district_id: "dst_003",
+      resolution_channel: null,
+      expected_deadline: null,
+      created_at: addDays(now, -2),
+    },
   ];
   var insertAppeal = db.prepare(
-    "\n    INSERT INTO appeals (\n      id, title, content, type, source, submitter_name, submitter_phone, submitter_id,\n      status, priority, district_id, current_handler_id, current_department_id,\n      resolution_channel, expected_deadline, actual_completed_at, satisfaction_score,\n      satisfaction_comment, need_rework, created_at\n    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n  ",
+    `
+    INSERT INTO appeals (
+      id, title, content, type, source, submitter_name, submitter_phone, submitter_id,
+      status, priority, district_id, current_handler_id, current_department_id,
+      resolution_channel, expected_deadline, actual_completed_at, satisfaction_score,
+      satisfaction_comment, need_rework, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `,
   );
   var insertFlow = db.prepare(
-    "\n    INSERT INTO appeal_flows (id, appeal_id, action, from_status, to_status, handler_id, handler_name, handler_role, department_id, department_name, comment)\n    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n  ",
+    `
+    INSERT INTO appeal_flows (id, appeal_id, action, from_status, to_status, handler_id, handler_name, handler_role, department_id, department_name, comment)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `,
   );
   var tx = db.transaction(function () {
     var _a, _b;
@@ -675,9 +925,7 @@ function seedAppeals() {
             "citizen",
             null,
             null,
-            "\u6EE1\u610F\u5EA6\u8BC4\u4EF7\uFF1A"
-              .concat(a.satisfaction_score, "\u5206 - ")
-              .concat(a.satisfaction_comment || ""),
+            "满意度评价：" + a.satisfaction_score + "分 - " + (a.satisfaction_comment || ""),
           );
         }
       }
@@ -741,6 +989,235 @@ function seedAppeals() {
   });
   tx();
 }
+
+function seedSupervisionData() {
+  var now = new Date();
+  var insertSupervision = db.prepare(`
+    INSERT INTO supervision_orders (
+      id, order_no, title, description, type, level, district_id, deadline,
+      issued_by, issued_by_name, status, accept_time, accepted_by, accepted_by_name,
+      verified_at, verified_by, verified_by_name, verify_result,
+      escalated_count, last_escalated_at, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  var insertSupervisionAppeal = db.prepare(`
+    INSERT INTO supervision_appeals (id, supervision_id, appeal_id) VALUES (?, ?, ?)
+  `);
+  var insertSupervisionFlow = db.prepare(`
+    INSERT INTO supervision_flows (
+      id, supervision_id, action, from_status, to_status,
+      handler_id, handler_name, handler_role, comment, progress
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  var appealIds = db.prepare("SELECT id, district_id FROM appeals WHERE status IN ('overdue', 'pending', 'in_progress')").all();
+  var didaoAppeals = appealIds.filter(a => a.district_id === 'dst_003').slice(0, 3);
+  var chengziheAppeals = appealIds.filter(a => a.district_id === 'dst_005').slice(0, 2);
+  var tx = db.transaction(function () {
+    var sup1Id = uuidv4();
+    insertSupervision.run(
+      sup1Id,
+      'DB202506001',
+      '滴道区超时事项督办',
+      '滴道区近期超时办理事项较多，涉及食品安全、噪声污染等民生问题，请尽快整改落实。',
+      'overdue',
+      'high',
+      'dst_003',
+      addDays(now, 7).toISOString(),
+      'usr_001',
+      '张市长',
+      'in_progress',
+      addDays(now, -2).toISOString(),
+      'usr_004',
+      '赵主任',
+      null, null, null, null,
+      1,
+      addDays(now, -1).toISOString(),
+      addDays(now, -3).toISOString(),
+    );
+    insertSupervisionFlow.run(
+      uuidv4(), sup1Id, 'issue', null, 'pending_accept',
+      'usr_001', '张市长', 'city_admin',
+      '已下达督办单，请滴道区综治中心签收处理',
+      null,
+    );
+    insertSupervisionFlow.run(
+      uuidv4(), sup1Id, 'accept', 'pending_accept', 'in_progress',
+      'usr_004', '赵主任', 'district_center',
+      '已签收督办，立即组织整改',
+      null,
+    );
+    insertSupervisionFlow.run(
+      uuidv4(), sup1Id, 'progress', 'in_progress', 'in_progress',
+      'usr_004', '赵主任', 'district_center',
+      '已成立专项工作组，正在对超时事项逐一排查',
+      '已完成2件事项的整改，剩余1件正在推进中',
+    );
+    insertSupervisionFlow.run(
+      uuidv4(), sup1Id, 'escalate', 'in_progress', 'in_progress',
+      'usr_001', '张市长', 'city_admin',
+      '整改进度偏慢，请加快督办落实',
+      null,
+    );
+    didaoAppeals.forEach(function (appeal) {
+      insertSupervisionAppeal.run(uuidv4(), sup1Id, appeal.id);
+    });
+    var sup2Id = uuidv4();
+    insertSupervision.run(
+      sup2Id,
+      'DB202506002',
+      '城子河区欠薪问题重点督办',
+      '城子河区XX建筑工地农民工欠薪问题涉及人数多、金额大，需重点督办，确保年前解决。',
+      'backlog',
+      'urgent',
+      'dst_005',
+      addDays(now, 3).toISOString(),
+      'usr_001',
+      '张市长',
+      'pending_accept',
+      null, null, null,
+      null, null, null, null,
+      0, null,
+      addDays(now, -1).toISOString(),
+    );
+    insertSupervisionFlow.run(
+      uuidv4(), sup2Id, 'issue', null, 'pending_accept',
+      'usr_001', '张市长', 'city_admin',
+      '紧急督办：城子河区农民工欠薪问题，请立即签收处理',
+      null,
+    );
+    chengziheAppeals.forEach(function (appeal) {
+      insertSupervisionAppeal.run(uuidv4(), sup2Id, appeal.id);
+    });
+    var sup3Id = uuidv4();
+    insertSupervision.run(
+      sup3Id,
+      'DB202505001',
+      '恒山区积案化解督办',
+      '恒山区上月积案化解率偏低，请分析原因并制定整改措施。',
+      'slow_resolution',
+      'normal',
+      'dst_002',
+      addDays(now, -5).toISOString(),
+      'usr_001',
+      '张市长',
+      'verified',
+      addDays(now, -14).toISOString(),
+      'usr_003',
+      '王主任',
+      addDays(now, -6).toISOString(),
+      'usr_001',
+      '张市长',
+      '整改到位，化解率提升明显',
+      0, null,
+      addDays(now, -15).toISOString(),
+    );
+    insertSupervisionFlow.run(
+      uuidv4(), sup3Id, 'issue', null, 'pending_accept',
+      'usr_001', '张市长', 'city_admin',
+      '已下达督办单',
+      null,
+    );
+    insertSupervisionFlow.run(
+      uuidv4(), sup3Id, 'accept', 'pending_accept', 'in_progress',
+      'usr_003', '王主任', 'district_center',
+      '已签收，正在制定整改方案',
+      null,
+    );
+    insertSupervisionFlow.run(
+      uuidv4(), sup3Id, 'progress', 'in_progress', 'in_progress',
+      'usr_003', '王主任', 'district_center',
+      '已完成积案梳理，建立台账',
+      '已化解5件积案，剩余2件正在推进',
+    );
+    insertSupervisionFlow.run(
+      uuidv4(), sup3Id, 'complete', 'in_progress', 'pending_verify',
+      'usr_003', '王主任', 'district_center',
+      '整改工作已完成，申请核销',
+      '全部积案已化解，化解率达到95%',
+    );
+    insertSupervisionFlow.run(
+      uuidv4(), sup3Id, 'verify', 'pending_verify', 'verified',
+      'usr_001', '张市长', 'city_admin',
+      '经核查，整改到位，同意核销',
+      null,
+    );
+  });
+  tx();
+}
+
+function generateSupervisionSuggestions() {
+  var now = new Date();
+  var insertSuggestion = db.prepare(`
+    INSERT INTO supervision_suggestions (
+      id, district_id, reason, reason_type, appeal_count, appeal_ids,
+      severity, status, created_by, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  var districtStats = db.prepare(`
+    SELECT
+      d.id as district_id,
+      d.name as district_name,
+      COUNT(a.id) as total,
+      SUM(CASE WHEN a.status = 'overdue' THEN 1 ELSE 0 END) as overdue_count,
+      SUM(CASE WHEN a.status IN ('pending', 'in_progress', 'mediating') THEN 1 ELSE 0 END) as active_count,
+      AVG(CASE WHEN a.status = 'completed' THEN JULIANDAY(a.actual_completed_at) - JULIANDAY(a.created_at) END) as avg_days
+    FROM districts d
+    LEFT JOIN appeals a ON d.id = a.district_id
+    GROUP BY d.id, d.name
+  `).all();
+  var tx = db.transaction(function () {
+    districtStats.forEach(function (stat) {
+      var overdueAppeals = db.prepare(`
+        SELECT id FROM appeals WHERE district_id = ? AND status = 'overdue'
+      `).all(stat.district_id);
+      var appealIds = overdueAppeals.map(a => a.id).join(',');
+      if (stat.overdue_count >= 3) {
+        insertSuggestion.run(
+          uuidv4(),
+          stat.district_id,
+          stat.district_name + '超时事项达' + stat.overdue_count + '件，超过预警阈值，建议下达督办单。',
+          'overdue',
+          stat.overdue_count,
+          appealIds,
+          stat.overdue_count >= 5 ? 'high' : 'medium',
+          'pending',
+          'system',
+          now.toISOString(),
+        );
+      }
+      if (stat.active_count >= 10) {
+        insertSuggestion.run(
+          uuidv4(),
+          stat.district_id,
+          stat.district_name + '积压事项达' + stat.active_count + '件，化解压力较大，建议重点关注。',
+          'backlog',
+          stat.active_count,
+          null,
+          stat.active_count >= 15 ? 'high' : 'medium',
+          'pending',
+          'system',
+          now.toISOString(),
+        );
+      }
+      if (stat.avg_days && stat.avg_days > 10) {
+        insertSuggestion.run(
+          uuidv4(),
+          stat.district_id,
+          stat.district_name + '平均办理时长' + stat.avg_days.toFixed(1) + '天，超出全市平均水平，建议督办。',
+          'slow_resolution',
+          stat.total,
+          null,
+          'medium',
+          'pending',
+          'system',
+          now.toISOString(),
+        );
+      }
+    });
+  });
+  tx();
+}
+
 function addDays(date, days) {
   var result = new Date(date);
   result.setDate(result.getDate() + days);
@@ -752,7 +1229,12 @@ function getHandlerName(id) {
     usr_002: "李主任",
     usr_003: "王主任",
     usr_004: "赵主任",
+    usr_005: "刘主任",
+    usr_006: "陈主任",
+    usr_007: "孙主任",
     usr_008: "周主任",
+    usr_009: "吴主任",
+    usr_010: "郑主任",
     usr_013: "民政局办事员",
     usr_014: "人社局办事员",
     usr_016: "调解员小王",
@@ -762,17 +1244,20 @@ function getHandlerName(id) {
 function getHandlerRole(id) {
   if (!id) return null;
   if (id === "usr_001") return "city_admin";
-  if (["usr_002", "usr_003", "usr_004", "usr_008"].includes(id))
+  if (["usr_002", "usr_003", "usr_004", "usr_005", "usr_006", "usr_007", "usr_008", "usr_009", "usr_010"].includes(id))
     return "district_center";
   return "department";
 }
 function getDeptName(id) {
   var names = {
     dept_001: "信访局",
+    dept_002: "公安局",
+    dept_003: "民政局",
     dept_004: "人社局",
     dept_005: "自然资源局",
     dept_006: "住建局",
     dept_007: "市场监管局",
+    dept_008: "卫健委",
     dept_010: "人民调解委员会",
   };
   return id ? names[id] || null : null;
