@@ -24,31 +24,16 @@ exports.statsRoutes = void 0;
 var Router = require("express").Router;
 var database_1 = require("../database");
 var auth_1 = require("../middleware/auth");
+var permissions_1 = require("../services/permissions");
 exports.statsRoutes = Router();
+
 exports.statsRoutes.get("/overview", function (req, res) {
     var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o;
     var db = (0, database_1.getDb)();
-    var user = req.user;
-    var districtFilter = "";
-    var params = [];
-    if (user.role === "district_center") {
-        var userRecord = db
-            .prepare("SELECT district_id FROM users WHERE id = ?")
-            .get(user.userId);
-        districtFilter = " WHERE a.district_id = ?";
-        params.push(userRecord.district_id);
-    }
-    else if (user.role === "department") {
-        var userRecord = db
-            .prepare("SELECT department_id FROM users WHERE id = ?")
-            .get(user.userId);
-        districtFilter = " WHERE a.current_department_id = ?";
-        params.push(userRecord.department_id);
-    }
-    else if (user.role === "citizen") {
-        districtFilter = " WHERE a.submitter_id = ?";
-        params.push(user.userId);
-    }
+    var statsFilter = permissions_1.PermissionService.buildStatsFilter(req.user, "a");
+    var districtFilter = statsFilter.whereClause;
+    var params = statsFilter.params;
+
     var totalCount = (_a = db
         .prepare("SELECT COUNT(*) as count FROM appeals a".concat(districtFilter)))
         .get.apply(_a, params);
@@ -64,20 +49,22 @@ exports.statsRoutes.get("/overview", function (req, res) {
     var overdueCount = (_e = db
         .prepare("SELECT COUNT(*) as count FROM appeals a".concat(districtFilter, " AND status = 'overdue'").replace("AND", "WHERE")))
         .get.apply(_e, params);
+
     var now = new Date();
     var thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
     var recentParams = __spreadArray(__spreadArray([], params, true), [thirtyDaysAgo.toISOString()], false);
+
     var last30DaysCompleted = (_f = db
-        .prepare("\n    SELECT COUNT(*) as count FROM appeals a".concat(districtFilter ? districtFilter + " AND" : " WHERE", " a.status = 'completed' AND a.actual_completed_at >= ?\n  ")))
+        .prepare("SELECT COUNT(*) as count FROM appeals a".concat(districtFilter ? districtFilter + " AND" : " WHERE", " a.status = 'completed' AND a.actual_completed_at >= ?")))
         .get.apply(_f, recentParams);
     var last30DaysNew = (_g = db
-        .prepare("\n    SELECT COUNT(*) as count FROM appeals a".concat(districtFilter ? districtFilter + " AND" : " WHERE", " a.created_at >= ?\n  ")))
+        .prepare("SELECT COUNT(*) as count FROM appeals a".concat(districtFilter ? districtFilter + " AND" : " WHERE", " a.created_at >= ?")))
         .get.apply(_g, recentParams);
     var avgResolutionTime = (_h = db
-        .prepare("\n    SELECT AVG(JULIANDAY(actual_completed_at) - JULIANDAY(created_at)) as avg_days\n    FROM appeals a".concat(districtFilter ? districtFilter + " AND" : " WHERE", " status = 'completed' AND actual_completed_at IS NOT NULL\n  ")))
+        .prepare("SELECT AVG(JULIANDAY(actual_completed_at) - JULIANDAY(created_at)) as avg_days FROM appeals a".concat(districtFilter ? districtFilter + " AND" : " WHERE", " status = 'completed' AND actual_completed_at IS NOT NULL")))
         .get.apply(_h, params);
     var avgSatisfaction = (_j = db
-        .prepare("\n    SELECT AVG(satisfaction_score) as avg_score\n    FROM appeals a".concat(districtFilter ? districtFilter + " AND" : " WHERE", " satisfaction_score IS NOT NULL\n  ")))
+        .prepare("SELECT AVG(satisfaction_score) as avg_score FROM appeals a".concat(districtFilter ? districtFilter + " AND" : " WHERE", " satisfaction_score IS NOT NULL")))
         .get.apply(_j, params);
     var mediationCount = (_k = db
         .prepare("SELECT COUNT(*) as count FROM appeals a".concat(districtFilter, " AND resolution_channel = 'mediation'").replace("AND", "WHERE")))
@@ -91,6 +78,7 @@ exports.statsRoutes.get("/overview", function (req, res) {
     var reworkCount = (_o = db
         .prepare("SELECT COUNT(*) as count FROM appeals a".concat(districtFilter, " AND need_rework = 1").replace("AND", "WHERE")))
         .get.apply(_o, params);
+
     res.json({
         total: totalCount.count,
         pending: pendingCount.count,
@@ -116,6 +104,7 @@ exports.statsRoutes.get("/overview", function (req, res) {
             : 0,
     });
 });
+
 exports.statsRoutes.get("/by-district", (0, auth_1.requireRole)("city_admin"), function (req, res) {
     var db = (0, database_1.getDb)();
     var data = db
@@ -128,60 +117,37 @@ exports.statsRoutes.get("/by-district", (0, auth_1.requireRole)("city_admin"), f
             : 0 })); });
     res.json(result);
 });
+
 exports.statsRoutes.get("/by-type", function (req, res) {
     var _a;
     var db = (0, database_1.getDb)();
-    var user = req.user;
-    var districtFilter = "";
-    var params = [];
-    if (user.role === "district_center") {
-        var userRecord = db
-            .prepare("SELECT district_id FROM users WHERE id = ?")
-            .get(user.userId);
-        districtFilter = " WHERE a.district_id = ?";
-        params.push(userRecord.district_id);
-    }
-    else if (user.role === "department") {
-        var userRecord = db
-            .prepare("SELECT department_id FROM users WHERE id = ?")
-            .get(user.userId);
-        districtFilter = " WHERE a.current_department_id = ?";
-        params.push(userRecord.department_id);
-    }
+    var statsFilter = permissions_1.PermissionService.buildStatsFilter(req.user, "a");
+    var districtFilter = statsFilter.whereClause;
+    var params = statsFilter.params;
     var data = (_a = db
-        .prepare("\n    SELECT\n      a.type,\n      COUNT(*) as count,\n      SUM(CASE WHEN a.status = 'completed' THEN 1 ELSE 0 END) as completed\n    FROM appeals a".concat(districtFilter, "\n    GROUP BY a.type\n    ORDER BY count DESC\n  ")))
+        .prepare("SELECT a.type, COUNT(*) as count, SUM(CASE WHEN a.status = 'completed' THEN 1 ELSE 0 END) as completed FROM appeals a".concat(districtFilter, " GROUP BY a.type ORDER BY count DESC")))
         .all.apply(_a, params);
     res.json(data);
 });
+
 exports.statsRoutes.get("/trend", function (req, res) {
     var _a, _b;
     var db = (0, database_1.getDb)();
-    var user = req.user;
     var _c = req.query.days, days = _c === void 0 ? "30" : _c;
     var daysNum = parseInt(days);
     var startDate = new Date();
     startDate.setDate(startDate.getDate() - daysNum);
-    var districtFilter = "";
+    var trendFilter = permissions_1.PermissionService.buildTrendFilter(req.user, "a");
+    var districtFilter = trendFilter.sql;
     var params = [startDate.toISOString()];
-    if (user.role === "district_center") {
-        var userRecord = db
-            .prepare("SELECT district_id FROM users WHERE id = ?")
-            .get(user.userId);
-        districtFilter = " AND a.district_id = ?";
-        params.push(userRecord.district_id);
-    }
-    else if (user.role === "department") {
-        var userRecord = db
-            .prepare("SELECT department_id FROM users WHERE id = ?")
-            .get(user.userId);
-        districtFilter = " AND a.current_department_id = ?";
-        params.push(userRecord.department_id);
+    if (trendFilter.params.length > 0) {
+        params.push.apply(params, trendFilter.params);
     }
     var dailyNew = (_a = db
-        .prepare("\n    SELECT\n      DATE(created_at) as date,\n      COUNT(*) as count\n    FROM appeals a\n    WHERE created_at >= ?".concat(districtFilter, "\n    GROUP BY DATE(created_at)\n    ORDER BY date\n  ")))
+        .prepare("SELECT DATE(created_at) as date, COUNT(*) as count FROM appeals a WHERE created_at >= ?".concat(districtFilter, " GROUP BY DATE(created_at) ORDER BY date")))
         .all.apply(_a, params);
     var dailyCompleted = (_b = db
-        .prepare("\n    SELECT\n      DATE(actual_completed_at) as date,\n      COUNT(*) as count\n    FROM appeals a\n    WHERE actual_completed_at >= ?".concat(districtFilter, "\n    GROUP BY DATE(actual_completed_at)\n    ORDER BY date\n  ")))
+        .prepare("SELECT DATE(actual_completed_at) as date, COUNT(*) as count FROM appeals a WHERE actual_completed_at >= ?".concat(districtFilter, " GROUP BY DATE(actual_completed_at) ORDER BY date")))
         .all.apply(_b, params);
     var dates = [];
     for (var i = 0; i < daysNum; i++) {

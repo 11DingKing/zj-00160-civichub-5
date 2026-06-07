@@ -16,6 +16,7 @@ var Router = require("express").Router;
 var uuidv4 = require("uuid").v4;
 var database_1 = require("../database");
 var auth_1 = require("../middleware/auth");
+var permissions_1 = require("../services/permissions");
 exports.supervisionRoutes = Router();
 
 function generateOrderNo() {
@@ -84,7 +85,6 @@ function getSupervisionWithDetails(supervisionId) {
 exports.supervisionRoutes.get("/", function (req, res) {
     var _a, _b;
     var db = (0, database_1.getDb)();
-    var user = req.user;
     var _c = req.query, status = _c.status, district_id = _c.district_id, type = _c.type, level = _c.level, _d = _c.page, page = _d === void 0 ? "1" : _d, _e = _c.page_size, page_size = _e === void 0 ? "20" : _e;
     var sql = `
         SELECT s.*, d.name as district_name,
@@ -110,12 +110,12 @@ exports.supervisionRoutes.get("/", function (req, res) {
         sql += " AND s.level = ?";
         params.push(level);
     }
-    if (user.role === "district_center") {
-        var userRecord = db.prepare("SELECT district_id FROM users WHERE id = ?").get(user.userId);
+    var scope = permissions_1.PermissionService.getUserScope(req.user);
+    if (scope.dataScope === permissions_1.PermissionService.DATA_SCOPES.DISTRICT) {
         sql += " AND s.district_id = ?";
-        params.push(userRecord.district_id);
+        params.push(scope.districtId);
     }
-    else if (user.role !== "city_admin") {
+    else if (scope.dataScope !== permissions_1.PermissionService.DATA_SCOPES.ALL) {
         return res.status(403).json({ error: "无权访问" });
     }
     var countSql = "SELECT COUNT(*) as total FROM supervision_orders s WHERE 1=1";
@@ -142,26 +142,44 @@ exports.supervisionRoutes.get("/", function (req, res) {
 
 exports.supervisionRoutes.get("/stats", function (req, res) {
     var db = (0, database_1.getDb)();
-    var user = req.user;
+    var scope = permissions_1.PermissionService.getUserScope(req.user);
     var districtFilter = "";
     var params = [];
-    if (user.role === "district_center") {
-        var userRecord = db.prepare("SELECT district_id FROM users WHERE id = ?").get(user.userId);
-        districtFilter = " WHERE district_id = ?";
-        params.push(userRecord.district_id);
+    if (scope.dataScope === permissions_1.PermissionService.DATA_SCOPES.DISTRICT) {
+        districtFilter = " WHERE s.district_id = ?";
+        params.push(scope.districtId);
     }
-    else if (user.role !== "city_admin") {
+    else if (scope.dataScope !== permissions_1.PermissionService.DATA_SCOPES.ALL) {
         return res.status(403).json({ error: "无权访问" });
     }
-    var totalCount = db.prepare("SELECT COUNT(*) as count FROM supervision_orders" + districtFilter).get.apply(void 0, params);
-    var pendingAcceptCount = db.prepare("SELECT COUNT(*) as count FROM supervision_orders" + districtFilter + " AND status = 'pending_accept'".replace("AND", "WHERE")).get.apply(void 0, params);
-    var inProgressCount = db.prepare("SELECT COUNT(*) as count FROM supervision_orders" + districtFilter + " AND status = 'in_progress'".replace("AND", "WHERE")).get.apply(void 0, params);
-    var pendingVerifyCount = db.prepare("SELECT COUNT(*) as count FROM supervision_orders" + districtFilter + " AND status = 'pending_verify'".replace("AND", "WHERE")).get.apply(void 0, params);
-    var verifiedCount = db.prepare("SELECT COUNT(*) as count FROM supervision_orders" + districtFilter + " AND status = 'verified'".replace("AND", "WHERE")).get.apply(void 0, params);
-    var overdueCount = db.prepare("\n        SELECT COUNT(*) as count FROM supervision_orders" + districtFilter + " AND status IN ('pending_accept', 'in_progress') AND deadline < datetime('now')".replace("AND", "WHERE")).get.apply(void 0, params);
-    var escalatedCount = db.prepare("SELECT SUM(escalated_count) as count FROM supervision_orders" + districtFilter).get.apply(void 0, params);
+    function buildSql(whereConditions) {
+        var sql = " FROM supervision_orders s";
+        if (districtFilter) {
+            sql += districtFilter;
+            if (whereConditions) {
+                sql += " AND " + whereConditions;
+            }
+        }
+        else {
+            if (whereConditions) {
+                sql += " WHERE " + whereConditions;
+            }
+        }
+        return sql;
+    }
+    function execCount(sql, params) {
+        var stmt = db.prepare(sql);
+        return stmt.get.apply(stmt, params);
+    }
+    var totalCount = execCount("SELECT COUNT(*) as count" + buildSql(), params);
+    var pendingAcceptCount = execCount("SELECT COUNT(*) as count" + buildSql("status = 'pending_accept'"), params);
+    var inProgressCount = execCount("SELECT COUNT(*) as count" + buildSql("status = 'in_progress'"), params);
+    var pendingVerifyCount = execCount("SELECT COUNT(*) as count" + buildSql("status = 'pending_verify'"), params);
+    var verifiedCount = execCount("SELECT COUNT(*) as count" + buildSql("status = 'verified'"), params);
+    var overdueCount = execCount("SELECT COUNT(*) as count" + buildSql("status IN ('pending_accept', 'in_progress') AND deadline < datetime('now')"), params);
+    var escalatedCount = execCount("SELECT SUM(escalated_count) as count" + buildSql(), params);
     var byDistrict = [];
-    if (user.role === "city_admin") {
+    if (scope.dataScope === permissions_1.PermissionService.DATA_SCOPES.ALL) {
         byDistrict = db.prepare(`
             SELECT d.id, d.name,
                    COUNT(s.id) as total,
@@ -188,20 +206,14 @@ exports.supervisionRoutes.get("/stats", function (req, res) {
 
 exports.supervisionRoutes.get("/:id", function (req, res) {
     var db = (0, database_1.getDb)();
-    var user = req.user;
     var id = req.params.id;
     var supervision = getSupervisionWithDetails(id);
     if (!supervision) {
         return res.status(404).json({ error: "督办单不存在" });
     }
-    if (user.role === "district_center") {
-        var userRecord = db.prepare("SELECT district_id FROM users WHERE id = ?").get(user.userId);
-        if (supervision.district_id !== userRecord.district_id) {
-            return res.status(403).json({ error: "无权查看此督办单" });
-        }
-    }
-    else if (user.role !== "city_admin") {
-        return res.status(403).json({ error: "无权访问" });
+    var accessCheck = permissions_1.PermissionService.checkSupervisionAccess(req.user, supervision);
+    if (!accessCheck.allowed) {
+        return res.status(403).json({ error: "无权查看此督办单" });
     }
     res.json(supervision);
 });
@@ -251,8 +263,8 @@ exports.supervisionRoutes.put("/:id/accept", (0, auth_1.requireRole)("district_c
     if (!supervision) {
         return res.status(404).json({ error: "督办单不存在" });
     }
-    var userRecord = db.prepare("SELECT district_id FROM users WHERE id = ?").get(user.userId);
-    if (supervision.district_id !== userRecord.district_id) {
+    var accessCheck = permissions_1.PermissionService.checkSupervisionAccess(user, supervision);
+    if (!accessCheck.allowed) {
         return res.status(403).json({ error: "无权签收此督办单" });
     }
     if (supervision.status !== 'pending_accept') {
@@ -281,11 +293,9 @@ exports.supervisionRoutes.put("/:id/progress", (0, auth_1.requireRole)("district
     if (!supervision) {
         return res.status(404).json({ error: "督办单不存在" });
     }
-    if (user.role === "district_center") {
-        var userRecord = db.prepare("SELECT district_id FROM users WHERE id = ?").get(user.userId);
-        if (supervision.district_id !== userRecord.district_id) {
-            return res.status(403).json({ error: "无权操作此督办单" });
-        }
+    var accessCheck = permissions_1.PermissionService.checkSupervisionAccess(user, supervision);
+    if (!accessCheck.allowed) {
+        return res.status(403).json({ error: "无权操作此督办单" });
     }
     if (!['in_progress', 'pending_verify'].includes(supervision.status)) {
         return res.status(400).json({ error: "此督办单状态不允许更新进展" });
@@ -309,8 +319,8 @@ exports.supervisionRoutes.put("/:id/complete", (0, auth_1.requireRole)("district
     if (!supervision) {
         return res.status(404).json({ error: "督办单不存在" });
     }
-    var userRecord = db.prepare("SELECT district_id FROM users WHERE id = ?").get(user.userId);
-    if (supervision.district_id !== userRecord.district_id) {
+    var accessCheck = permissions_1.PermissionService.checkSupervisionAccess(user, supervision);
+    if (!accessCheck.allowed) {
         return res.status(403).json({ error: "无权操作此督办单" });
     }
     if (supervision.status !== 'in_progress') {

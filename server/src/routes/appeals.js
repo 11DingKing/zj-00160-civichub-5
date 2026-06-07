@@ -5,6 +5,8 @@ var Router = require("express").Router;
 var uuidv4 = require("uuid").v4;
 var database_1 = require("../database");
 var auth_1 = require("../middleware/auth");
+var permissions_1 = require("../services/permissions");
+var routing_1 = require("../services/routing");
 exports.appealRoutes = Router();
 function getHandlerInfo(handlerId) {
   if (!handlerId) return null;
@@ -54,6 +56,14 @@ function addFlowRecord(
     comment,
   );
 }
+function getAppealWithDetails(id) {
+  var db = (0, database_1.getDb)();
+  return db
+    .prepare(
+      "\n    SELECT a.*, d.name as district_name,\n           u.name as handler_name,\n           dept.name as department_name\n    FROM appeals a\n    LEFT JOIN districts d ON a.district_id = d.id\n    LEFT JOIN users u ON a.current_handler_id = u.id\n    LEFT JOIN departments dept ON a.current_department_id = dept.id\n    WHERE a.id = ?\n  ",
+    )
+    .get(id);
+}
 exports.appealRoutes.get("/", function (req, res) {
   var _a, _b;
   var db = (0, database_1.getDb)();
@@ -90,26 +100,9 @@ exports.appealRoutes.get("/", function (req, res) {
     sql += " AND a.submitter_id = ?";
     params.push(submitter_id);
   }
-  var user = req.user;
-  if (user.role === "district_center") {
-    sql += " AND a.district_id = ?";
-    var userRecord = db
-      .prepare("SELECT district_id FROM users WHERE id = ?")
-      .get(user.userId);
-    params.push(userRecord.district_id);
-  } else if (user.role === "department") {
-    sql += " AND a.current_department_id = ?";
-    var userRecord = db
-      .prepare("SELECT department_id FROM users WHERE id = ?")
-      .get(user.userId);
-    params.push(userRecord.department_id);
-  } else if (user.role === "citizen") {
-    var citizenUser = db
-      .prepare("SELECT phone FROM users WHERE id = ?")
-      .get(user.userId);
-    sql += " AND (a.submitter_id = ? OR a.submitter_phone = ?)";
-    params.push(user.userId, citizenUser.phone);
-  }
+  var dataFilter = permissions_1.PermissionService.buildDataFilter(req.user, "a");
+  sql += dataFilter.sql;
+  params.push.apply(params, dataFilter.params);
   sql += " ORDER BY a.created_at DESC LIMIT ? OFFSET ?";
   var pageNum = parseInt(page);
   var pageSizeNum = parseInt(page_size);
@@ -143,17 +136,9 @@ exports.appealRoutes.get("/:id", function (req, res) {
   if (!appeal) {
     return res.status(404).json({ error: "诉求不存在" });
   }
-  var user = req.user;
-  if (user.role === "citizen" && appeal.submitter_id !== user.userId) {
+  var accessCheck = permissions_1.PermissionService.checkAppealAccess(req.user, appeal);
+  if (!accessCheck.allowed) {
     return res.status(403).json({ error: "无权查看此诉求" });
-  }
-  if (user.role === "district_center") {
-    var userRecord = db
-      .prepare("SELECT district_id FROM users WHERE id = ?")
-      .get(user.userId);
-    if (appeal.district_id !== userRecord.district_id) {
-      return res.status(403).json({ error: "无权查看此诉求" });
-    }
   }
   var flows = db
     .prepare(
@@ -190,9 +175,10 @@ exports.appealRoutes.post("/", function (req, res) {
   var db = (0, database_1.getDb)();
   var id = uuidv4();
   var user = req.user;
+  var userScope = permissions_1.PermissionService.getUserScope(user);
   var submitterId;
-  if (user.role === "citizen") {
-    submitterId = user.userId;
+  if (userScope.dataScope === permissions_1.PermissionService.DATA_SCOPES.SELF) {
+    submitterId = userScope.userId;
   } else {
     var existingUser = db
       .prepare("SELECT id FROM users WHERE phone = ? AND role = 'citizen'")
@@ -225,11 +211,7 @@ exports.appealRoutes.post("/", function (req, res) {
     "诉求已提交",
     null,
   );
-  var newAppeal = db
-    .prepare(
-      "\n    SELECT a.*, d.name as district_name\n    FROM appeals a\n    LEFT JOIN districts d ON a.district_id = d.id\n    WHERE a.id = ?\n  ",
-    )
-    .get(id);
+  var newAppeal = getAppealWithDetails(id);
   res.status(201).json(newAppeal);
 });
 exports.appealRoutes.put(
@@ -260,49 +242,36 @@ exports.appealRoutes.put(
     var deptUser = db
       .prepare("SELECT id, name FROM users WHERE department_id = ? LIMIT 1")
       .get(department_id);
-    var now = new Date();
-    var days =
-      resolution_channel === "mediation"
-        ? 3
-        : resolution_channel === "cross_department"
-          ? 7
-          : 15;
-    var expectedDeadline = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
-    var newStatus =
-      resolution_channel === "mediation" ? "mediating" : "in_progress";
+    var assignParams = routing_1.RoutingService.buildAssignmentParams(
+      resolution_channel,
+      department_id,
+      (deptUser === null || deptUser === void 0 ? void 0 : deptUser.id) || null
+    );
     db.prepare(
       "\n    UPDATE appeals\n    SET status = ?, current_department_id = ?, current_handler_id = ?,\n        resolution_channel = ?, expected_deadline = ?, updated_at = CURRENT_TIMESTAMP\n    WHERE id = ?\n  ",
     ).run(
-      newStatus,
-      department_id,
-      (deptUser === null || deptUser === void 0 ? void 0 : deptUser.id) || null,
-      resolution_channel,
-      expectedDeadline.toISOString(),
+      assignParams.status,
+      assignParams.current_department_id,
+      assignParams.current_handler_id,
+      assignParams.resolution_channel,
+      assignParams.expected_deadline,
       id,
     );
     var user = req.user;
-    var channelText =
-      resolution_channel === "mediation"
-        ? "就地调解"
-        : resolution_channel === "cross_department"
-          ? "跨部门协同"
-          : "上报上级督办";
+    var flowComment = routing_1.RoutingService.buildFlowComment(
+      resolution_channel,
+      dept.name
+    );
     addFlowRecord(
       id,
       "assign",
       "pending",
-      newStatus,
+      assignParams.status,
       user.userId,
-      "\u5DF2\u5206\u914D\u81F3"
-        .concat(dept.name, "\uFF0C\u5316\u89E3\u6E20\u9053\uFF1A")
-        .concat(channelText),
+      flowComment,
       department_id,
     );
-    var updatedAppeal = db
-      .prepare(
-        "\n    SELECT a.*, d.name as district_name,\n           u.name as handler_name,\n           dept.name as department_name\n    FROM appeals a\n    LEFT JOIN districts d ON a.district_id = d.id\n    LEFT JOIN users u ON a.current_handler_id = u.id\n    LEFT JOIN departments dept ON a.current_department_id = dept.id\n    WHERE a.id = ?\n  ",
-      )
-      .get(id);
+    var updatedAppeal = getAppealWithDetails(id);
     res.json(updatedAppeal);
   },
 );
@@ -318,24 +287,26 @@ exports.appealRoutes.put(
       return res.status(404).json({ error: "诉求不存在" });
     }
     var oldStatus = appeal.status;
+    var escalateParams = routing_1.RoutingService.buildEscalationParams(comment);
     db.prepare(
-      "\n    UPDATE appeals\n    SET status = 'escalated', resolution_channel = 'escalated',\n        current_handler_id = ?, updated_at = CURRENT_TIMESTAMP\n    WHERE id = ?\n  ",
-    ).run("usr_001", id);
+      "\n    UPDATE appeals\n    SET status = ?, resolution_channel = ?,\n        current_handler_id = ?, updated_at = CURRENT_TIMESTAMP\n    WHERE id = ?\n  ",
+    ).run(
+      escalateParams.status,
+      escalateParams.resolution_channel,
+      escalateParams.current_handler_id,
+      id,
+    );
     var user = req.user;
     addFlowRecord(
       id,
-      "escalate",
+      escalateParams.action,
       oldStatus,
-      "escalated",
+      escalateParams.status,
       user.userId,
-      comment || "案情复杂，已上报市级督办",
+      escalateParams.comment,
       null,
     );
-    var updatedAppeal = db
-      .prepare(
-        "\n    SELECT a.*, d.name as district_name,\n           u.name as handler_name,\n           dept.name as department_name\n    FROM appeals a\n    LEFT JOIN districts d ON a.district_id = d.id\n    LEFT JOIN users u ON a.current_handler_id = u.id\n    LEFT JOIN departments dept ON a.current_department_id = dept.id\n    WHERE a.id = ?\n  ",
-      )
-      .get(id);
+    var updatedAppeal = getAppealWithDetails(id);
     res.json(updatedAppeal);
   },
 );
@@ -371,11 +342,7 @@ exports.appealRoutes.put(
     db.prepare(
       "\n    UPDATE appeals SET updated_at = CURRENT_TIMESTAMP WHERE id = ?\n  ",
     ).run(id);
-    var updatedAppeal = db
-      .prepare(
-        "\n    SELECT a.*, d.name as district_name,\n           u.name as handler_name,\n           dept.name as department_name\n    FROM appeals a\n    LEFT JOIN districts d ON a.district_id = d.id\n    LEFT JOIN users u ON a.current_handler_id = u.id\n    LEFT JOIN departments dept ON a.current_department_id = dept.id\n    WHERE a.id = ?\n  ",
-      )
-      .get(id);
+    var updatedAppeal = getAppealWithDetails(id);
     res.json(updatedAppeal);
   },
 );
@@ -408,11 +375,7 @@ exports.appealRoutes.put(
       result || "事项已办结",
       appeal.current_department_id,
     );
-    var updatedAppeal = db
-      .prepare(
-        "\n    SELECT a.*, d.name as district_name,\n           u.name as handler_name,\n           dept.name as department_name\n    FROM appeals a\n    LEFT JOIN districts d ON a.district_id = d.id\n    LEFT JOIN users u ON a.current_handler_id = u.id\n    LEFT JOIN departments dept ON a.current_department_id = dept.id\n    WHERE a.id = ?\n  ",
-      )
-      .get(id);
+    var updatedAppeal = getAppealWithDetails(id);
     res.json(updatedAppeal);
   },
 );
@@ -432,8 +395,8 @@ exports.appealRoutes.put("/:id/rate", function (req, res) {
   if (appeal.status !== "completed") {
     return res.status(400).json({ error: "只能对已完成的诉求进行评价" });
   }
-  var user = req.user;
-  if (user.role === "citizen" && appeal.submitter_id !== user.userId) {
+  var accessCheck = permissions_1.PermissionService.checkAppealAccess(req.user, appeal);
+  if (!accessCheck.allowed) {
     return res.status(403).json({ error: "只能评价自己提交的诉求" });
   }
   var needRework = score <= 2 ? 1 : 0;
@@ -445,7 +408,7 @@ exports.appealRoutes.put("/:id/rate", function (req, res) {
     "rate",
     "completed",
     "completed",
-    user.userId,
+    req.user.userId,
     "\u6EE1\u610F\u5EA6\u8BC4\u4EF7\uFF1A"
       .concat(score, "\u5206 - ")
       .concat(comment || ""),
@@ -465,11 +428,7 @@ exports.appealRoutes.put("/:id/rate", function (req, res) {
       null,
     );
   }
-  var updatedAppeal = db
-    .prepare(
-      "\n    SELECT a.*, d.name as district_name,\n           u.name as handler_name,\n           dept.name as department_name\n    FROM appeals a\n    LEFT JOIN districts d ON a.district_id = d.id\n    LEFT JOIN users u ON a.current_handler_id = u.id\n    LEFT JOIN departments dept ON a.current_department_id = dept.id\n    WHERE a.id = ?\n  ",
-    )
-    .get(id);
+  var updatedAppeal = getAppealWithDetails(id);
   res.json(updatedAppeal);
 });
 exports.appealRoutes.post(
@@ -489,16 +448,14 @@ exports.appealRoutes.post(
       return res.status(404).json({ error: "诉求不存在" });
     }
     var user = req.user;
-    var userRecord = db
-      .prepare("SELECT department_id FROM users WHERE id = ?")
-      .get(user.userId);
+    var userScope = permissions_1.PermissionService.getUserScope(user);
     var coordId = uuidv4();
     db.prepare(
       "\n    INSERT INTO appeal_coordination (\n      id, appeal_id, from_department_id, to_department_id,\n      coordinator_id, status, request_content, created_at\n    ) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)\n  ",
     ).run(
       coordId,
       id,
-      userRecord.department_id,
+      userScope.departmentId,
       to_department_id,
       user.userId,
       "pending",
